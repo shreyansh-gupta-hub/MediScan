@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from "framer-motion";
+import {   motion,   AnimatePresence,   useMotionValue,   useSpring,   useTransform,   type Variants } from "framer-motion";
 import { RadialBarChart, RadialBar, ResponsiveContainer } from "recharts";
 import {
   Activity, AlertCircle, Brain, Salad, Dumbbell, HeartPulse,
