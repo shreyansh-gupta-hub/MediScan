@@ -27,10 +27,17 @@ app = FastAPI(
 )
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
+# FRONTEND_URL can be a comma-separated list of allowed origins
+_frontend_urls = [
+    u.strip()
+    for u in os.getenv("FRONTEND_URL", "").split(",")
+    if u.strip()
+]
+
 ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
-    os.getenv("FRONTEND_URL", ""),
+    *_frontend_urls,
 ]
 
 app.add_middleware(
