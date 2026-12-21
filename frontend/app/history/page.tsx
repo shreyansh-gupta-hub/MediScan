@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { motion, type Variants } from "framer-motion";
 import {
   History, Upload, Activity, Clock, ArrowRight,
   AlertCircle, CheckCircle2, AlertTriangle,
@@ -21,14 +21,35 @@ interface ReportSummary {
   analyzed: boolean;
 }
 
-const fadeUp = {
-  hidden:  { opacity: 0, y: 20 },
-  visible: (i = 0) => ({
-    opacity: 1, y: 0,
-    transition: { duration: 0.42, delay: i * 0.06, ease: [0.22, 1, 0.36, 1] },
-  }),
-};
+const fadeUp: Variants = {
 
+  hidden: {
+
+    opacity: 0,
+
+    y: 24,
+
+  },
+
+  visible: (i = 0) => ({
+
+    opacity: 1,
+
+    y: 0,
+
+    transition: {
+
+      duration: 0.48,
+
+      delay: i * 0.09,
+
+      ease: [0.22, 1, 0.36, 1] as const,
+
+    },
+
+  }),
+
+};
 /* ── Skeleton row ──────────────────────────────────────────────────────────── */
 function SkeletonRow() {
   return (
