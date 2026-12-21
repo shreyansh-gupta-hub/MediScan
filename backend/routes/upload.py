@@ -20,7 +20,7 @@ ALLOWED_TYPES = {
     "image/jpg": ".jpg",
     "image/png": ".png",
 }
-MAX_FILE_SIZE_MB = 20
+MAX_FILE_SIZE_MB = 4  # Vercel serverless request body limit is 4.5 MB
 
 
 @router.post("/upload", response_model=UploadResponse)
@@ -38,7 +38,7 @@ async def upload_report(file: UploadFile = File(...)):
     size_mb = len(contents) / (1024 * 1024)
     if size_mb > MAX_FILE_SIZE_MB:
         raise HTTPException(
-            status_code=400,
+            status_code=413,
             detail=f"File too large ({size_mb:.1f} MB). Max allowed: {MAX_FILE_SIZE_MB} MB.",
         )
 
