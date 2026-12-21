@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { motion, type Variants } from "framer-motion";
 import {
   Upload, Zap, ShieldCheck, Brain, ArrowRight, FileText,
   Activity, TrendingUp, CheckCircle2
@@ -10,12 +11,34 @@ import {
 import Navbar from "@/components/Navbar";
 
 /* ── Variants ──────────────────────────────────────────────────────────────── */
-const fadeUp = {
-  hidden:  { opacity: 0, y: 28 },
+const fadeUp: Variants = {
+
+  hidden: {
+
+    opacity: 0,
+
+    y: 24,
+
+  },
+
   visible: (i = 0) => ({
-    opacity: 1, y: 0,
-    transition: { duration: 0.55, delay: i * 0.11, ease: [0.22, 1, 0.36, 1] },
+
+    opacity: 1,
+
+    y: 0,
+
+    transition: {
+
+      duration: 0.48,
+
+      delay: i * 0.09,
+
+      ease: [0.22, 1, 0.36, 1] as const,
+
+    },
+
   }),
+
 };
 
 /* ── Velocity-tilt card ──────────────────────────────────────────────────── */
