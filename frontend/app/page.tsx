@@ -1,724 +1,521 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from "framer-motion";
-import { RadialBarChart, RadialBar, ResponsiveContainer } from "recharts";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import {
-  Activity, AlertCircle, Brain, Salad, Dumbbell, HeartPulse,
-  Printer, Upload, ArrowLeft, Loader2, Info, ChevronRight
+  Upload, Zap, ShieldCheck, Brain, ArrowRight, FileText,
+  Activity, TrendingUp, CheckCircle2
 } from "lucide-react";
-import axios from "axios";
 import Navbar from "@/components/Navbar";
-import StatusBadge from "@/components/StatusBadge";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-interface Biomarker {
-  marker_id?: number;
-  marker_name: string;
-  extracted_value: number | null;
-  unit: string;
-  risk_category: string;
-  ai_explanation: string;
-  ref_low?: number | null;
-  ref_high?: number | null;
-}
-
-interface AnalysisResult {
-  report_id: number;
-  health_score: number;
-  biomarkers: Biomarker[];
-  ai_summary: string;
-  recommendations: string[];
-}
-
-const REFERENCE_RANGES: Record<string, { low: number | null; high: number | null; unit: string }> = {
-  "hemoglobin":        { low: 12.0, high: 17.5, unit: "g/dL" },
-  "ldl cholesterol":   { low: null, high: 130.0, unit: "mg/dL" },
-  "hdl cholesterol":   { low: 40.0, high: null,  unit: "mg/dL" },
-  "total cholesterol": { low: null, high: 200.0, unit: "mg/dL" },
-  "blood sugar (fasting)": { low: 70.0, high: 100.0, unit: "mg/dL" },
-  "hba1c (avg blood sugar)": { low: null, high: 5.7, unit: "%" },
-  "triglycerides":     { low: null, high: 150.0, unit: "mg/dL" },
-  "creatinine":        { low: 0.6, high: 1.2, unit: "mg/dL" },
-  "urea":              { low: 7.0, high: 20.0, unit: "mg/dL" },
-  "uric acid":         { low: 2.4, high: 7.0, unit: "mg/dL" },
-  "white blood cells (wbc)": { low: 4.0, high: 11.0, unit: "×10³/µL" },
-  "red blood cells (rbc)":   { low: 4.2, high: 5.9, unit: "×10⁶/µL" },
-  "platelet count":    { low: 150.0, high: 400.0, unit: "×10³/µL" },
-  "sodium":            { low: 136.0, high: 145.0, unit: "mEq/L" },
-  "potassium":         { low: 3.5, high: 5.1, unit: "mEq/L" },
-  "calcium":           { low: 8.6, high: 10.3, unit: "mg/dL" },
-  "tsh (thyroid)":     { low: 0.4, high: 4.0, unit: "µIU/mL" },
-  "vitamin d":         { low: 30.0, high: 100.0, unit: "ng/mL" },
-  "vitamin b12":       { low: 200.0, high: 900.0, unit: "pg/mL" },
-  "ferritin":          { low: 12.0, high: 300.0, unit: "ng/mL" },
-  "iron":              { low: 60.0, high: 170.0, unit: "µg/dL" },
-  "bilirubin":         { low: null, high: 1.2, unit: "mg/dL" },
-  "alt (liver enzyme)": { low: null, high: 40.0, unit: "U/L" },
-  "ast (liver enzyme)": { low: null, high: 40.0, unit: "U/L" },
-  "alkaline phosphatase": { low: null, high: 120.0, unit: "U/L" },
+/* ── Variants ──────────────────────────────────────────────────────────────── */
+const fadeUp = {
+  hidden:  { opacity: 0, y: 28 },
+  visible: (i = 0) => ({
+    opacity: 1, y: 0,
+    transition: { duration: 0.55, delay: i * 0.11, ease: [0.22, 1, 0.36, 1] },
+  }),
 };
 
-function getIdealRange(b: Biomarker) {
-  if (b.ref_low != null || b.ref_high != null) return { low: b.ref_low ?? null, high: b.ref_high ?? null, unit: b.unit };
-  const key = b.marker_name.toLowerCase().trim();
-  for (const [rk, rv] of Object.entries(REFERENCE_RANGES)) {
-    if (key.includes(rk) || rk.includes(key)) return rv;
-  }
-  return null;
-}
-
-function formatRange(r: { low: number | null; high: number | null; unit: string }): string {
-  if (r.low != null && r.high != null) return `${r.low} – ${r.high} ${r.unit}`;
-  if (r.low != null) return `\u2265 ${r.low} ${r.unit}`;
-  if (r.high != null) return `\u2264 ${r.high} ${r.unit}`;
-  return "—";
-}
-
 /* ── Velocity-tilt card ──────────────────────────────────────────────────── */
-function TiltCard({ children, style, onClick }: {
-  children: React.ReactNode;
-  style?: React.CSSProperties;
-  onClick?: () => void;
-}) {
+function TiltCard({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
   const rawX = useMotionValue(0);
   const rawY = useMotionValue(0);
-  const sx = useSpring(rawX, { stiffness: 200, damping: 22 });
-  const sy = useSpring(rawY, { stiffness: 200, damping: 22 });
-  const rotateX = useTransform(sy, [-0.5, 0.5], [5, -5]);
-  const rotateY = useTransform(sx, [-0.5, 0.5], [-5, 5]);
+  const springX = useSpring(rawX, { stiffness: 200, damping: 22 });
+  const springY = useSpring(rawY, { stiffness: 200, damping: 22 });
+  const rotateX = useTransform(springY, [-0.5, 0.5], [6, -6]);
+  const rotateY = useTransform(springX, [-0.5, 0.5], [-6, 6]);
+
+  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    rawX.set((e.clientX - rect.left) / rect.width - 0.5);
+    rawY.set((e.clientY - rect.top) / rect.height - 0.5);
+  };
+
+  const handleLeave = () => { rawX.set(0); rawY.set(0); };
 
   return (
     <motion.div
       ref={ref}
-      style={{ ...style, rotateX, rotateY, transformStyle: "preserve-3d", transformPerspective: 700 }}
-      onMouseMove={(e) => {
-        const rect = ref.current?.getBoundingClientRect();
-        if (!rect) return;
-        rawX.set((e.clientX - rect.left) / rect.width - 0.5);
-        rawY.set((e.clientY - rect.top) / rect.height - 0.5);
+      onMouseMove={handleMove}
+      onMouseLeave={handleLeave}
+      style={{
+        ...style,
+        rotateX,
+        rotateY,
+        transformStyle: "preserve-3d",
+        transformPerspective: 800,
       }}
-      onMouseLeave={() => { rawX.set(0); rawY.set(0); }}
-      onClick={onClick}
     >
       {children}
     </motion.div>
   );
 }
 
-/* ── Pill tab glide (filter) ─────────────────────────────────────────────── */
-type Filter = "All" | "Critical" | "Moderate" | "Normal";
-const FILTERS: Filter[] = ["All", "Critical", "Moderate", "Normal"];
-
-function FilterTabs({ active, onChange, counts }: {
-  active: Filter;
-  onChange: (f: Filter) => void;
-  counts: Record<Filter, number>;
+/* ── Magnetic button ─────────────────────────────────────────────────────── */
+function MagneticLink({ href, children, className, style }: {
+  href: string;
+  children: React.ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const [glider, setGlider] = useState({ left: 4, width: 60 });
+  const ref = useRef<HTMLSpanElement>(null);
 
-  useEffect(() => {
-    const idx = FILTERS.indexOf(active);
-    const el = tabRefs.current[idx];
-    if (el) setGlider({ left: el.offsetLeft, width: el.offsetWidth });
-  }, [active]);
-
-  return (
-    <div className="pill-tabs">
-      <div className="pill-tab-glider" style={{ left: glider.left, width: glider.width }} />
-      {FILTERS.map((f, i) => (
-        <button
-          key={f}
-          ref={el => { tabRefs.current[i] = el; }}
-          className={`pill-tab ${active === f ? "active" : ""}`}
-          onClick={() => onChange(f)}
-          onMouseEnter={() => {
-            const el = tabRefs.current[i];
-            if (el) setGlider({ left: el.offsetLeft, width: el.offsetWidth });
-          }}
-          onMouseLeave={() => {
-            const idx = FILTERS.indexOf(active);
-            const el = tabRefs.current[idx];
-            if (el) setGlider({ left: el.offsetLeft, width: el.offsetWidth });
-          }}
-        >
-          {f}
-          <span style={{
-            marginLeft: 5,
-            background: active === f ? "rgba(255,255,255,0.15)" : "var(--color-surface-4)",
-            color: active === f ? "var(--color-text-primary)" : "var(--color-text-muted)",
-            borderRadius: "var(--radius-full)",
-            padding: "1px 6px",
-            fontSize: "10px",
-            fontWeight: 600,
-          }}>
-            {counts[f]}
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/* ── Biomarker detail modal ───────────────────────────────────────────────── */
-function BiomarkerModal({ marker, onClose }: { marker: Biomarker | null; onClose: () => void }) {
-  if (!marker) return null;
-  const riskColor = marker.risk_category === "Critical" ? "var(--color-danger)"
-    : marker.risk_category === "Moderate" ? "var(--color-warning)"
-    : "var(--color-success)";
-  const idealRange = getIdealRange(marker);
-
-  return (
-    <AnimatePresence>
-      {marker && (
-        <motion.div
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          onClick={onClose}
-          style={{
-            position: "fixed", inset: 0,
-            background: "rgba(0,0,0,0.65)",
-            zIndex: 200,
-            backdropFilter: "blur(6px)",
-            WebkitBackdropFilter: "blur(6px)",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            padding: 20,
-          }}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: 24 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92, y: 24 }}
-            transition={{ type: "spring", stiffness: 260, damping: 22 }}
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "var(--color-surface)",
-              border: "1px solid var(--color-border-bright)",
-              borderRadius: "var(--radius-xl)",
-              padding: "32px",
-              width: "min(500px, 90vw)",
-              boxShadow: "0 32px 80px rgba(0,0,0,0.6)",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
-              <div>
-                <h3 style={{ fontFamily: "var(--font-heading)", fontSize: "22px", fontWeight: 400, marginBottom: 8, letterSpacing: "-0.01em" }}>
-                  {marker.marker_name}
-                </h3>
-                <StatusBadge risk={marker.risk_category} />
-              </div>
-              <button onClick={onClose} style={{
-                background: "var(--color-surface-3)",
-                border: "1px solid var(--color-border)",
-                color: "var(--color-text-secondary)",
-                borderRadius: "50%", width: 34, height: 34,
-                cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: "16px",
-              }}>
-                ✕
-              </button>
-            </div>
-
-            {/* Value */}
-            <div style={{
-              background: "var(--color-surface-2)",
-              border: `1px solid ${riskColor}22`,
-              borderLeft: `3px solid ${riskColor}`,
-              borderRadius: "var(--radius-md)",
-              padding: "16px 20px", marginBottom: 16,
-            }}>
-              <div style={{ fontSize: "11px", color: "var(--color-text-muted)", letterSpacing: "0.07em", textTransform: "uppercase", marginBottom: 6 }}>
-                Measured Value
-              </div>
-              <div style={{ fontFamily: "var(--font-heading)", fontStyle: "italic", fontSize: "36px", color: riskColor, lineHeight: 1 }}>
-                {marker.extracted_value ?? "—"}
-                <span style={{ fontSize: "16px", fontWeight: 400, color: "var(--color-text-muted)", marginLeft: 8 }}>
-                  {marker.unit}
-                </span>
-              </div>
-              {idealRange && (
-                <div style={{ marginTop: 8, fontSize: "12px", color: "var(--color-text-muted)" }}>
-                  Ideal: {formatRange(idealRange)}
-                </div>
-              )}
-            </div>
-
-            {/* AI explanation */}
-            <div style={{
-              background: "rgba(99,102,241,0.07)",
-              border: "1px solid rgba(99,102,241,0.15)",
-              borderRadius: "var(--radius-md)",
-              padding: "16px 20px", marginBottom: 16,
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 10 }}>
-                <Brain size={15} color="var(--color-primary)" strokeWidth={1.5} />
-                <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--color-primary)", letterSpacing: "0.06em", textTransform: "uppercase" }}>
-                  AI Explanation
-                </span>
-              </div>
-              <p style={{ fontSize: "14px", color: "var(--color-text-secondary)", lineHeight: 1.75, fontWeight: 300 }}>
-                {marker.ai_explanation || "No explanation available."}
-              </p>
-            </div>
-
-            <p style={{ fontSize: "11px", color: "var(--color-text-muted)", display: "flex", alignItems: "center", gap: 5 }}>
-              <Info size={11} strokeWidth={2} />
-              AI-generated guidance. Always consult your doctor for medical decisions.
-            </p>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
-/* ── Health gauge ─────────────────────────────────────────────────────────── */
-function HealthGauge({ score }: { score: number }) {
-  const color = score >= 70 ? "var(--color-success)" : score >= 40 ? "var(--color-warning)" : "var(--color-danger)";
-  const label = score >= 70 ? "Good" : score >= 40 ? "Moderate" : "At Risk";
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-      <div style={{ position: "relative", width: 150, height: 150 }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <RadialBarChart
-            cx="50%" cy="50%"
-            innerRadius="70%" outerRadius="88%"
-            startAngle={220} endAngle={-40}
-            data={[{ value: score, fill: color }]}
-            barSize={10}
-          >
-            <RadialBar dataKey="value" cornerRadius={5} background={{ fill: "rgba(255,255,255,0.05)" }} />
-          </RadialBarChart>
-        </ResponsiveContainer>
-        <div style={{
-          position: "absolute", inset: 0,
-          display: "flex", flexDirection: "column",
-          alignItems: "center", justifyContent: "center",
-        }}>
-          <div style={{ fontFamily: "var(--font-heading)", fontStyle: "italic", fontSize: "34px", color, letterSpacing: "-0.02em" }}>
-            {score}
-          </div>
-          <div style={{ fontSize: "10px", fontWeight: 600, color, textTransform: "uppercase", letterSpacing: "0.1em" }}>
-            {label}
-          </div>
-        </div>
-      </div>
-      <div style={{ fontSize: "12px", color: "rgba(255,255,255,0.4)", marginTop: 6 }}>out of 100</div>
-    </div>
-  );
-}
-
-/* ── Skeleton dashboard ──────────────────────────────────────────────────── */
-function DashboardSkeleton() {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div className="skeleton" style={{ height: 180, borderRadius: "var(--radius-xl)" }} />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 14 }}>
-        {[0,1,2,3,4,5].map(i => (
-          <div key={i} className="skeleton" style={{ height: 120, borderRadius: "var(--radius-lg)" }} />
-        ))}
-      </div>
-      <div className="skeleton" style={{ height: 160, borderRadius: "var(--radius-xl)" }} />
-    </div>
-  );
-}
-
-const SECTION = {
-  hidden:  { opacity: 0, y: 24 },
-  visible: (i: number) => ({
-    opacity: 1, y: 0,
-    transition: { duration: 0.48, delay: i * 0.09, ease: [0.22, 1, 0.36, 1] as const },
-  }),
-};
-
-const REC_ICONS = [<Salad size={20} strokeWidth={1.5} />, <Dumbbell size={20} strokeWidth={1.5} />, <HeartPulse size={20} strokeWidth={1.5} />];
-const REC_COLORS = ["var(--color-success)", "var(--color-primary)", "var(--color-danger)"];
-
-/* ── Main page ─────────────────────────────────────────────────────────────── */
-export default function DashboardPage() {
-  const params = useParams();
-  const router = useRouter();
-  const reportId = params?.reportId;
-
-  const [data, setData] = useState<AnalysisResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState("");
-  const [selectedMarker, setSelectedMarker] = useState<Biomarker | null>(null);
-  const [filter, setFilter] = useState<Filter>("All");
-
-  useEffect(() => {
-    if (!reportId) return;
-    axios.get(`${API_URL}/api/report/${reportId}`)
-      .then((r) => setData(r.data))
-      .catch((e) => setErr(e?.response?.data?.detail ?? "Failed to load report."))
-      .finally(() => setLoading(false));
-  }, [reportId]);
-
-  if (loading) {
-    return (
-      <div style={{ minHeight: "100vh", background: "var(--color-bg)" }}>
-        <Navbar />
-        <div className="container" style={{ paddingTop: 56, paddingBottom: 80 }}>
-          <DashboardSkeleton />
-        </div>
-      </div>
-    );
-  }
-
-  if (err || !data) {
-    return (
-      <div style={{ minHeight: "100vh", background: "var(--color-bg)" }}>
-        <Navbar />
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "60vh", gap: 20 }}>
-          <AlertCircle size={44} color="var(--color-danger)" strokeWidth={1.5} />
-          <h2 style={{ fontFamily: "var(--font-heading)", fontWeight: 400 }}>Report Not Found</h2>
-          <p style={{ color: "var(--color-text-secondary)", fontSize: "14px" }}>{err}</p>
-          <button onClick={() => router.push("/upload")} className="btn-primary">
-            <Upload size={15} strokeWidth={2.5} />
-            Try Again
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const critical = data.biomarkers.filter(b => b.risk_category === "Critical");
-  const moderate = data.biomarkers.filter(b => b.risk_category === "Moderate");
-  const normal   = data.biomarkers.filter(b => b.risk_category === "Normal");
-
-  const counts: Record<Filter, number> = {
-    All: data.biomarkers.length,
-    Critical: critical.length,
-    Moderate: moderate.length,
-    Normal: normal.length,
+  const handleMove = (e: React.MouseEvent) => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const dx = (e.clientX - (rect.left + rect.width / 2)) * 0.3;
+    const dy = (e.clientY - (rect.top + rect.height / 2)) * 0.3;
+    el.style.transform = `translate(${dx}px, ${dy}px)`;
   };
 
-  const displayMarkers = filter === "All"      ? [...critical, ...moderate, ...normal]
-    : filter === "Critical" ? critical
-    : filter === "Moderate" ? moderate
-    : normal;
+  const handleLeave = () => {
+    if (ref.current) ref.current.style.transform = "translate(0,0)";
+  };
 
   return (
-    <div style={{ minHeight: "100vh", background: "var(--color-bg)" }}>
+    <Link href={href} className={className} style={style} onMouseMove={handleMove} onMouseLeave={handleLeave}>
+      <span ref={ref} style={{ display: "inline-flex", alignItems: "center", gap: 8, transition: "transform 0.35s cubic-bezier(.34,1.56,.64,1)" }}>
+        {children}
+      </span>
+    </Link>
+  );
+}
+
+/* ── Data ────────────────────────────────────────────────────────────────── */
+const FEATURES = [
+  {
+    icon: <FileText size={22} strokeWidth={1.5} />,
+    title: "Smart OCR Extraction",
+    desc: "Dual-engine OCR (PaddleOCR + Tesseract) accurately extracts text from any PDF or photo — including scanned documents.",
+    accent: "#818cf8",
+  },
+  {
+    icon: <Brain size={22} strokeWidth={1.5} />,
+    title: "AI Interpretation",
+    desc: "Groq-powered LLM converts dense medical jargon into plain-English insights anyone can understand.",
+    accent: "#22d3ee",
+  },
+  {
+    icon: <Activity size={22} strokeWidth={1.5} />,
+    title: "Risk Dashboard",
+    desc: "Instantly see your health score, color-coded risk indicators, and which biomarkers need immediate attention.",
+    accent: "#34d399",
+  },
+  {
+    icon: <ShieldCheck size={22} strokeWidth={1.5} />,
+    title: "Rule-Based Validation",
+    desc: "AI explanations are grounded by a clinical reference-ranges engine — reducing hallucinations for safer insights.",
+    accent: "#fbbf24",
+  },
+  {
+    icon: <Zap size={22} strokeWidth={1.5} />,
+    title: "Results in Seconds",
+    desc: "From upload to full analysis dashboard in under 15 seconds — optimized for speed without sacrificing accuracy.",
+    accent: "#a78bfa",
+  },
+  {
+    icon: <TrendingUp size={22} strokeWidth={1.5} />,
+    title: "30+ Biomarkers",
+    desc: "Hemoglobin, LDL, Blood Sugar, TSH, Vitamin D, Creatinine and more — all automatically detected and assessed.",
+    accent: "#fb7185",
+  },
+];
+
+const HOW_IT_WORKS = [
+  { step: "01", title: "Upload Your Report", desc: "Drag and drop or select a PDF or image of your medical report." },
+  { step: "02", title: "OCR Extracts Data",  desc: "Our AI reads and extracts all biomarkers and numerical values." },
+  { step: "03", title: "Risk is Classified", desc: "Each marker is compared against clinical normal ranges." },
+  { step: "04", title: "AI Explains Results", desc: "An LLM generates plain-English explanations and recommendations." },
+];
+
+const STATS = [
+  { value: "30+",  label: "Biomarkers Tracked" },
+  { value: "<15s", label: "Analysis Time" },
+  { value: "99%",  label: "Format Support" },
+  { value: "Free", label: "Open Demo" },
+];
+
+/* ── Page ────────────────────────────────────────────────────────────────── */
+export default function LandingPage() {
+  return (
+    <div style={{ background: "var(--color-bg)", minHeight: "100vh" }}>
       <Navbar />
-      <BiomarkerModal marker={selectedMarker} onClose={() => setSelectedMarker(null)} />
 
-      <div className="container" style={{ paddingTop: 40, paddingBottom: 80 }}>
-        {/* Nav bar */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28, flexWrap: "wrap", gap: 10 }}>
-          <button
-            onClick={() => router.push("/upload")}
-            className="btn-secondary"
-            style={{ padding: "8px 16px", fontSize: "13px" }}
-          >
-            <ArrowLeft size={14} strokeWidth={2} />
-            New Report
-          </button>
-          <button
-            onClick={() => window.print()}
-            className="btn-secondary"
-            style={{ padding: "8px 16px", fontSize: "13px" }}
-          >
-            <Printer size={14} strokeWidth={2} />
-            Print Summary
-          </button>
-        </div>
+      {/* ── Hero ─────────────────────────────────────────────────────────── */}
+      <section style={{ position: "relative", overflow: "hidden", padding: "112px 0 128px" }}>
+        {/* Background radial glows */}
+        <div style={{
+          position: "absolute", top: "-200px", right: "-200px",
+          width: 700, height: 700, borderRadius: "50%",
+          background: "radial-gradient(circle, rgba(99,102,241,0.12) 0%, transparent 65%)",
+          pointerEvents: "none",
+        }} />
+        <div style={{
+          position: "absolute", bottom: "-120px", left: "-120px",
+          width: 500, height: 500, borderRadius: "50%",
+          background: "radial-gradient(circle, rgba(34,211,238,0.08) 0%, transparent 65%)",
+          pointerEvents: "none",
+        }} />
+        {/* Grid texture */}
+        <div style={{
+          position: "absolute", inset: 0,
+          backgroundImage: `linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+                            linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px)`,
+          backgroundSize: "60px 60px",
+          pointerEvents: "none",
+        }} />
 
-        {/* ── Summary header ── */}
-        <motion.div
-          variants={SECTION} initial="hidden" animate="visible" custom={0}
-          style={{
-            background: "var(--color-surface)",
-            border: "1px solid var(--color-border-bright)",
-            borderRadius: "var(--radius-xl)",
-            padding: "32px 36px",
-            marginBottom: 20,
-            display: "flex", alignItems: "center", gap: 36,
-            flexWrap: "wrap",
-            position: "relative",
-            overflow: "hidden",
-          }}
-        >
-          {/* Background glow */}
-          <div style={{
-            position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-            background: "radial-gradient(ellipse at top left, rgba(99,102,241,0.08) 0%, transparent 60%)",
-            pointerEvents: "none",
-          }} />
-
-          <div style={{ flex: 1, minWidth: 220, position: "relative" }}>
-            <div style={{
-              fontSize: "11px", color: "var(--color-text-muted)",
-              letterSpacing: "0.08em", textTransform: "uppercase",
-              marginBottom: 8, display: "flex", alignItems: "center", gap: 6,
+        <div className="container" style={{ textAlign: "center", position: "relative" }}>
+          {/* Badge */}
+          <motion.div variants={fadeUp} initial="hidden" animate="visible" custom={0}>
+            <span style={{
+              display: "inline-flex", alignItems: "center", gap: 7,
+              background: "rgba(99,102,241,0.1)",
+              color: "#a5b4fc",
+              border: "1px solid rgba(99,102,241,0.25)",
+              borderRadius: "var(--radius-full)", padding: "5px 14px",
+              fontSize: "12px", fontWeight: 600, letterSpacing: "0.04em",
+              textTransform: "uppercase", marginBottom: 28,
             }}>
-              <Activity size={11} strokeWidth={2.5} />
-              Report #{data.report_id} Analysis
-            </div>
-            <h1 style={{
-              fontFamily: "var(--font-heading)",
-              fontSize: "clamp(24px, 3vw, 36px)",
-              fontWeight: 400,
-              letterSpacing: "-0.02em",
-              marginBottom: 20,
-            }}>
-              Health Analysis Dashboard
-            </h1>
-            <div className="stat-pills" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              {[
-                { label: "Total Markers", value: data.biomarkers.length, color: "var(--color-text-secondary)" },
-                { label: "Critical", value: critical.length, color: "var(--color-danger)" },
-                { label: "Moderate", value: moderate.length, color: "var(--color-warning)" },
-                { label: "Normal", value: normal.length, color: "var(--color-success)" },
-              ].map((s) => (
-                <div key={s.label} style={{
-                  background: "var(--color-surface-3)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "var(--radius-md)",
-                  padding: "10px 14px",
-                }}>
-                  <div style={{ fontSize: "10px", color: "var(--color-text-muted)", letterSpacing: "0.07em", textTransform: "uppercase" }}>
-                    {s.label}
-                  </div>
-                  <div style={{ fontFamily: "var(--font-heading)", fontStyle: "italic", fontSize: "24px", color: s.color, letterSpacing: "-0.02em" }}>
-                    {s.value}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-          <HealthGauge score={data.health_score} />
-        </motion.div>
-
-        {/* ── Biomarkers ── */}
-        {data.biomarkers.length > 0 && (
-          <motion.div variants={SECTION} initial="hidden" animate="visible" custom={1} style={{ marginBottom: 20 }}>
-            <div style={{
-              display: "flex", alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: 16, flexWrap: "wrap", gap: 10,
-            }}>
-              <div>
-                <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "22px", fontWeight: 400, letterSpacing: "-0.01em" }}>
-                  Biomarker Results
-                </h2>
-                <p style={{ color: "var(--color-text-muted)", fontSize: "12px", marginTop: 3 }}>
-                  Select any card for the AI explanation
-                </p>
-              </div>
-              <FilterTabs active={filter} onChange={setFilter} counts={counts} />
-            </div>
-
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={filter}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="grid-3"
-              >
-                {displayMarkers.map((b, i) => {
-                  const riskBorderClass =
-                    b.risk_category === "Critical" ? "risk-border-critical"
-                    : b.risk_category === "Moderate" ? "risk-border-moderate"
-                    : "risk-border-normal";
-                  const idealRange = getIdealRange(b);
-                  const riskColor = b.risk_category === "Critical" ? "var(--color-danger)"
-                    : b.risk_category === "Moderate" ? "var(--color-warning)"
-                    : "var(--color-success)";
-
-                  return (
-                    <TiltCard
-                      key={b.marker_id ?? i}
-                      style={{ cursor: "pointer", height: "100%" }}
-                      onClick={() => setSelectedMarker(b)}
-                    >
-                      <div
-                        className={`card card-hover ${riskBorderClass}`}
-                        style={{ height: "100%", cursor: "pointer" }}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
-                          <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--color-text-primary)", flex: 1, lineHeight: 1.4 }}>
-                            {b.marker_name}
-                          </div>
-                          <StatusBadge risk={b.risk_category} size="sm" />
-                        </div>
-
-                        <div style={{ display: "flex", alignItems: "stretch", gap: 0 }}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{
-                              fontFamily: "var(--font-heading)",
-                              fontStyle: "italic",
-                              fontSize: "30px",
-                              color: riskColor,
-                              letterSpacing: "-0.02em",
-                              lineHeight: 1,
-                              marginBottom: 4,
-                            }}>
-                              {b.extracted_value ?? "—"}
-                              <span style={{ fontSize: "14px", fontWeight: 400, color: "var(--color-text-muted)", marginLeft: 5 }}>
-                                {b.unit}
-                              </span>
-                            </div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--color-text-muted)", fontSize: "11px" }}>
-                              <Info size={10} strokeWidth={2} />
-                              View explanation
-                              <ChevronRight size={10} strokeWidth={2} />
-                            </div>
-                          </div>
-
-                          {idealRange && (
-                            <>
-                              <div style={{
-                                width: 1,
-                                background: "linear-gradient(180deg, transparent, var(--color-border) 30%, var(--color-border) 70%, transparent)",
-                                margin: "0 14px",
-                                flexShrink: 0,
-                              }} />
-                              <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 90, maxWidth: 120, flexShrink: 0 }}>
-                                <div style={{ fontSize: "10px", fontWeight: 700, color: "var(--color-text-muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 5 }}>
-                                  Ideal
-                                </div>
-                                <div style={{ fontSize: "12px", color: "var(--color-text-secondary)", lineHeight: 1.4 }}>
-                                  {formatRange(idealRange)}
-                                </div>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </TiltCard>
-                  );
-                })}
-              </motion.div>
-            </AnimatePresence>
+              <span className="glow-dot" style={{ color: "#818cf8", background: "#818cf8" }} />
+              AI-Powered Medical Analysis
+            </span>
           </motion.div>
-        )}
 
-        {data.biomarkers.length === 0 && (
-          <motion.div variants={SECTION} initial="hidden" animate="visible" custom={1}
+          <motion.h1
+            variants={fadeUp} initial="hidden" animate="visible" custom={1}
             style={{
-              textAlign: "center", padding: "48px",
-              background: "var(--color-warning-dim)",
-              border: "1px solid rgba(251,191,36,0.2)",
-              borderRadius: "var(--radius-xl)", marginBottom: 20,
+              fontFamily: "var(--font-heading)",
+              fontSize: "clamp(44px, 7vw, 88px)",
+              fontWeight: 400,
+              lineHeight: 1.05,
+              color: "var(--color-text-primary)",
+              maxWidth: 900,
+              margin: "0 auto 20px",
+              letterSpacing: "-0.02em",
             }}
           >
-            <AlertCircle size={36} color="var(--color-warning)" strokeWidth={1.5} style={{ marginBottom: 12 }} />
-            <h3 style={{ fontFamily: "var(--font-heading)", fontWeight: 400, fontSize: "20px", marginBottom: 8 }}>
-              No biomarkers detected
-            </h3>
-            <p style={{ color: "var(--color-text-secondary)", fontSize: "14px", fontWeight: 300 }}>
-              The OCR engine could not extract recognizable medical values. Try uploading a clearer image or text-based PDF.
-            </p>
+            Understand your reports{" "}
+            <span className="gradient-text" style={{ fontStyle: "italic" }}>instantly</span>
+          </motion.h1>
+
+          <motion.p
+            variants={fadeUp} initial="hidden" animate="visible" custom={2}
+            style={{
+              fontSize: "clamp(15px, 2vw, 18px)",
+              color: "var(--color-text-secondary)",
+              maxWidth: 540,
+              margin: "0 auto 44px",
+              lineHeight: 1.75,
+              fontWeight: 300,
+            }}
+          >
+            Upload a blood test or health report and receive AI-powered insights in seconds.
+            No medical degree required — just clarity.
+          </motion.p>
+
+          <motion.div
+            variants={fadeUp} initial="hidden" animate="visible" custom={3}
+            style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}
+          >
+            <MagneticLink href="/upload" className="btn-primary" style={{ fontSize: "15px", padding: "15px 30px" }}>
+              <Upload size={16} strokeWidth={2.5} />
+              Analyze My Report
+              <ArrowRight size={15} strokeWidth={2.5} />
+            </MagneticLink>
+            <a href="#how-it-works" className="btn-secondary" style={{ fontSize: "15px", padding: "15px 28px" }}>
+              See How It Works
+            </a>
           </motion.div>
-        )}
 
-        {/* ── AI Summary ── */}
-        <motion.div variants={SECTION} initial="hidden" animate="visible" custom={2} style={{ marginBottom: 20 }}>
-          <div style={{
-            background: "var(--color-surface)",
-            borderRadius: "var(--radius-xl)",
-            border: "1px solid var(--color-border)",
-            overflow: "hidden",
-          }}>
-            <div style={{
-              padding: "18px 24px",
-              borderBottom: "1px solid var(--color-border)",
-              background: "rgba(99,102,241,0.06)",
-              display: "flex", alignItems: "center", gap: 8,
-            }}>
-              <Brain size={17} color="var(--color-primary)" strokeWidth={1.5} />
-              <span style={{
-                fontFamily: "var(--font-body)",
-                fontWeight: 600, fontSize: "13px",
-                color: "var(--color-primary)",
-                letterSpacing: "0.05em",
-                textTransform: "uppercase",
+          {/* Trust ticks */}
+          <motion.div
+            variants={fadeUp} initial="hidden" animate="visible" custom={4}
+            style={{
+              marginTop: 44,
+              display: "flex", justifyContent: "center",
+              gap: 28, flexWrap: "wrap",
+            }}
+          >
+            {["PDF & Image Support", "30+ Biomarkers", "No Sign-up Required", "Results in under 15s"].map((item) => (
+              <span key={item} style={{
+                display: "flex", alignItems: "center", gap: 7,
+                fontSize: "13px", color: "var(--color-text-muted)",
               }}>
-                AI Health Summary
+                <CheckCircle2 size={13} color="var(--color-success)" />
+                {item}
               </span>
-            </div>
-            <div style={{ padding: "24px 28px" }}>
-              <p style={{
-                fontSize: "15px", lineHeight: 1.85,
-                color: "var(--color-text-secondary)",
-                fontStyle: "italic",
-                fontFamily: "var(--font-heading)",
-                fontWeight: 400,
-                letterSpacing: "-0.005em",
-              }}>
-                &ldquo;{data.ai_summary}&rdquo;
-              </p>
-            </div>
-          </div>
-        </motion.div>
+            ))}
+          </motion.div>
+        </div>
+      </section>
 
-        {/* ── Recommendations ── */}
-        <motion.div variants={SECTION} initial="hidden" animate="visible" custom={3}>
-          <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "22px", fontWeight: 400, marginBottom: 16, letterSpacing: "-0.01em" }}>
-            Personalized Recommendations
-          </h2>
-          <div className="recs-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
-            {data.recommendations.map((rec, i) => (
-              <TiltCard key={i}>
+      {/* ── Stats ────────────────────────────────────────────────────────── */}
+      <section style={{ borderTop: "1px solid var(--color-border)", borderBottom: "1px solid var(--color-border)", background: "var(--color-surface)" }}>
+        <div className="container">
+          <div
+            className="stats-grid"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(4, 1fr)",
+              gap: 0,
+            }}
+          >
+            {STATS.map((s, i) => (
+              <motion.div
+                key={s.label}
+                variants={fadeUp} initial="hidden" whileInView="visible"
+                viewport={{ once: true }} custom={i * 0.5}
+                style={{
+                  textAlign: "center",
+                  padding: "36px 24px",
+                  borderRight: i < STATS.length - 1 ? "1px solid var(--color-border)" : "none",
+                }}
+              >
                 <div style={{
-                  background: "var(--color-surface)",
-                  border: `1px solid ${REC_COLORS[i % 3]}1a`,
-                  borderRadius: "var(--radius-lg)",
-                  padding: "22px",
-                  height: "100%",
+                  fontFamily: "var(--font-heading)",
+                  fontSize: "clamp(32px, 4vw, 48px)",
+                  color: "var(--color-text-primary)",
+                  letterSpacing: "-0.03em",
+                  fontStyle: "italic",
                 }}>
-                  <div style={{
-                    width: 40, height: 40,
-                    borderRadius: "var(--radius-sm)",
-                    background: `${REC_COLORS[i % 3]}15`,
-                    color: REC_COLORS[i % 3],
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    marginBottom: 14,
-                  }}>
-                    {REC_ICONS[i % 3]}
-                  </div>
-                  <p style={{ fontSize: "13px", lineHeight: 1.75, color: "var(--color-text-secondary)", fontWeight: 300 }}>
-                    {rec}
-                  </p>
+                  {s.value}
                 </div>
-              </TiltCard>
+                <div style={{ fontSize: "13px", color: "var(--color-text-muted)", marginTop: 6, letterSpacing: "0.03em" }}>
+                  {s.label}
+                </div>
+              </motion.div>
             ))}
           </div>
-        </motion.div>
+        </div>
+      </section>
 
-        {/* Disclaimer */}
-        <motion.div variants={SECTION} initial="hidden" animate="visible" custom={4}
-          style={{
-            marginTop: 36,
-            padding: "14px 18px",
-            background: "var(--color-warning-dim)",
-            border: "1px solid rgba(251,191,36,0.15)",
-            borderRadius: "var(--radius-md)",
-            fontSize: "12px",
-            color: "var(--color-warning)",
-            display: "flex", alignItems: "flex-start", gap: 8,
-          }}
-        >
-          <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} strokeWidth={2} />
-          <span>
-            <strong>Medical Disclaimer:</strong> This analysis is AI-generated for informational purposes only.
-            It is not a diagnosis. Always consult a qualified healthcare professional for medical advice.
-          </span>
-        </motion.div>
+      {/* ── Features ─────────────────────────────────────────────────────── */}
+      <section id="features" className="section">
+        <div className="container">
+          <motion.div
+            variants={fadeUp} initial="hidden" whileInView="visible"
+            viewport={{ once: true }} style={{ textAlign: "center", marginBottom: 56 }}
+          >
+            <div style={{
+              display: "inline-block",
+              color: "var(--color-text-muted)",
+              fontSize: "12px", fontWeight: 600,
+              letterSpacing: "0.1em", textTransform: "uppercase",
+              marginBottom: 16,
+            }}>
+              Capabilities
+            </div>
+            <h2 style={{
+              fontFamily: "var(--font-heading)",
+              fontSize: "clamp(32px, 4vw, 52px)",
+              letterSpacing: "-0.02em",
+              marginBottom: 14,
+            }}>
+              Everything you need to{" "}
+              <span className="gradient-text" style={{ fontStyle: "italic" }}>understand your health</span>
+            </h2>
+            <p style={{ color: "var(--color-text-secondary)", fontSize: "16px", maxWidth: 500, margin: "0 auto", fontWeight: 300 }}>
+              From raw medical PDF to a clear health dashboard — all in one place.
+            </p>
+          </motion.div>
 
-        <style>{`
-          @media(max-width:640px) {
-            .recs-grid { grid-template-columns: 1fr !important; }
-          }
-        `}</style>
-      </div>
+          <div className="grid-3">
+            {FEATURES.map((f, i) => (
+              <motion.div
+                key={f.title}
+                variants={fadeUp} initial="hidden" whileInView="visible"
+                viewport={{ once: true }} custom={i % 3 * 0.1}
+              >
+                <TiltCard style={{ height: "100%" }}>
+                  <div
+                    className="card card-hover"
+                    style={{ height: "100%", cursor: "default" }}
+                  >
+                    <div style={{
+                      width: 44, height: 44, borderRadius: "10px",
+                      background: `${f.accent}18`,
+                      color: f.accent,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      marginBottom: 20,
+                      border: `1px solid ${f.accent}22`,
+                    }}>
+                      {f.icon}
+                    </div>
+                    <h3 style={{
+                      fontFamily: "var(--font-heading)",
+                      fontSize: "19px",
+                      fontWeight: 400,
+                      marginBottom: 10,
+                      letterSpacing: "-0.01em",
+                    }}>
+                      {f.title}
+                    </h3>
+                    <p style={{ color: "var(--color-text-secondary)", fontSize: "14px", lineHeight: 1.75, fontWeight: 300 }}>
+                      {f.desc}
+                    </p>
+                  </div>
+                </TiltCard>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── How It Works ─────────────────────────────────────────────────── */}
+      <section id="how-it-works" style={{
+        borderTop: "1px solid var(--color-border)",
+        borderBottom: "1px solid var(--color-border)",
+        background: "var(--color-surface)",
+        padding: "var(--spacing-section) 0",
+      }}>
+        <div className="container">
+          <motion.div
+            variants={fadeUp} initial="hidden" whileInView="visible"
+            viewport={{ once: true }} style={{ textAlign: "center", marginBottom: 60 }}
+          >
+            <h2 style={{
+              fontFamily: "var(--font-heading)",
+              fontSize: "clamp(32px, 4vw, 52px)",
+              letterSpacing: "-0.02em",
+              marginBottom: 14,
+            }}>
+              How it <span className="gradient-text" style={{ fontStyle: "italic" }}>works</span>
+            </h2>
+            <p style={{ color: "var(--color-text-secondary)", fontSize: "16px", fontWeight: 300 }}>
+              Four steps from report to insight.
+            </p>
+          </motion.div>
+
+          <div className="how-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 24 }}>
+            {HOW_IT_WORKS.map((step, i) => (
+              <motion.div
+                key={step.step}
+                variants={fadeUp} initial="hidden" whileInView="visible"
+                viewport={{ once: true }} custom={i * 0.1}
+                style={{ textAlign: "center", position: "relative" }}
+              >
+                {i < HOW_IT_WORKS.length - 1 && (
+                  <div style={{
+                    position: "absolute", top: 22, left: "58%", right: "-38%",
+                    height: 1,
+                    background: "linear-gradient(90deg, var(--color-border-bright), transparent)",
+                  }} />
+                )}
+                <div style={{
+                  width: 48, height: 48, borderRadius: "50%",
+                  background: "var(--color-surface-3)",
+                  border: "1px solid var(--color-border-bright)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  margin: "0 auto 20px",
+                  fontFamily: "var(--font-heading)",
+                  fontStyle: "italic",
+                  fontSize: "15px",
+                  color: "var(--color-primary)",
+                  position: "relative", zIndex: 1,
+                }}>
+                  {step.step}
+                </div>
+                <h3 style={{ fontFamily: "var(--font-heading)", fontSize: "16px", fontWeight: 400, marginBottom: 8, letterSpacing: "-0.01em" }}>
+                  {step.title}
+                </h3>
+                <p style={{ color: "var(--color-text-muted)", fontSize: "13px", lineHeight: 1.7, fontWeight: 300 }}>
+                  {step.desc}
+                </p>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── CTA ──────────────────────────────────────────────────────────── */}
+      <section className="section">
+        <div className="container">
+          <motion.div
+            variants={fadeUp} initial="hidden" whileInView="visible"
+            viewport={{ once: true }}
+            style={{
+              position: "relative",
+              overflow: "hidden",
+              background: "var(--color-surface)",
+              border: "1px solid var(--color-border-bright)",
+              borderRadius: "var(--radius-2xl)",
+              padding: "72px 48px",
+              textAlign: "center",
+            }}
+          >
+            {/* Glow behind */}
+            <div style={{
+              position: "absolute", top: "50%", left: "50%",
+              transform: "translate(-50%,-50%)",
+              width: 500, height: 300, borderRadius: "50%",
+              background: "radial-gradient(ellipse, rgba(99,102,241,0.14) 0%, transparent 70%)",
+              pointerEvents: "none",
+            }} />
+            {/* Grid */}
+            <div style={{
+              position: "absolute", inset: 0, borderRadius: "inherit",
+              backgroundImage: `linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+                                linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)`,
+              backgroundSize: "40px 40px",
+              pointerEvents: "none",
+            }} />
+
+            <div style={{ position: "relative" }}>
+              <h2 style={{
+                fontFamily: "var(--font-heading)",
+                fontSize: "clamp(30px, 4vw, 52px)",
+                fontWeight: 400,
+                letterSpacing: "-0.02em",
+                marginBottom: 14,
+              }}>
+                Ready to understand{" "}
+                <span className="gradient-text" style={{ fontStyle: "italic" }}>your health?</span>
+              </h2>
+              <p style={{ color: "var(--color-text-secondary)", fontSize: "16px", marginBottom: 36, fontWeight: 300 }}>
+                Upload your medical report — free, instant, no sign-up required.
+              </p>
+              <MagneticLink
+                href="/upload"
+                className="btn-primary"
+                style={{ fontSize: "15px", padding: "15px 32px", display: "inline-flex" }}
+              >
+                <Upload size={16} strokeWidth={2.5} />
+                Analyze My Report
+                <ArrowRight size={15} strokeWidth={2.5} />
+              </MagneticLink>
+            </div>
+          </motion.div>
+        </div>
+      </section>
+
+      {/* ── Footer ───────────────────────────────────────────────────────── */}
+      <footer style={{
+        borderTop: "1px solid var(--color-border)",
+        padding: "32px 0",
+        textAlign: "center",
+        fontSize: "13px",
+        color: "var(--color-text-muted)",
+      }}>
+        <div className="container">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 10 }}>
+            <Activity size={15} color="var(--color-primary)" />
+            <span style={{ fontFamily: "var(--font-heading)", color: "var(--color-text-primary)", letterSpacing: "0.01em" }}>
+              MediScan AI
+            </span>
+          </div>
+          <p>Smart Medical Report Analyzer — By Shreyansh, Ishika, Arnav & Mokshita</p>
+          <p style={{ marginTop: 6, fontSize: "12px", color: "var(--color-text-muted)" }}>
+            For demonstration purposes only. Not a substitute for professional medical advice.
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }
