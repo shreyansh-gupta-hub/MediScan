@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
-import { motion, type Variants } from "framer-motion";
+import { motion, useMotionValue, useSpring, useTransform, type Variants } from "framer-motion";
 import {
   Upload, Zap, ShieldCheck, Brain, ArrowRight, FileText,
   Activity, TrendingUp, CheckCircle2
